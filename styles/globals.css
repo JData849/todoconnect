@@ -1,0 +1,5 @@
+@import "tailwindcss";
+
+:root { --radius: 12px; }
+
+html, body { height: 100%; }
