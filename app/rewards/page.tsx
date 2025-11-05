@@ -35,11 +35,14 @@ export default function RewardsPage() {
         .eq(scope === "team" ? "team_id" : "user_id", user.id)
         .maybeSingle();
 
-      const balance = balanceData
-        ? scope === "team"
-          ? balanceData.total_points
-          : balanceData.balance
-        : 0;
+      let balance = 0;
+      if (balanceData) {
+        if (scope === "team" && "total_points" in (balanceData as any)) {
+          balance = (balanceData as any).total_points;
+        } else if ("balance" in (balanceData as any)) {
+          balance = (balanceData as any).balance;
+        }
+      }
       setPoints(balance);
 
       // partner / team link
@@ -141,7 +144,7 @@ export default function RewardsPage() {
   // ──────────────────────────────────────────────
   // UI Render
   return (
-    <main className="p-8 space-y-10 bg-gradient-to-br from-amber-50 via-white to-amber-100 min-h-screen relative">
+    <main className="p-8 space-y-10 bg-linear-to-br from-amber-50 via-white to-amber-100 min-h-screen relative">
       {/* 🔊 preload sound */}
       <audio ref={audioRef} src="/sounds/level-up-05-326133.mp3" preload="auto" />
 

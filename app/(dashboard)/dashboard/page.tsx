@@ -25,7 +25,10 @@ export default async function DashboardPage() {
     .single();
 
   const userName = profile?.full_name ?? "You";
-  const partnerName = profile?.partner?.full_name ?? "Partner";
+  const partnerData = (profile?.partner as any) ?? null;
+  const partnerName = Array.isArray(partnerData)
+    ? partnerData[0]?.full_name ?? "Partner"
+    : partnerData?.full_name ?? "Partner";
 
   const teamId =
     profile?.partner_id && user.id

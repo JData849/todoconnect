@@ -87,7 +87,7 @@ export default async function SharedTasksPage() {
   return (
     <main className="p-8 space-y-8">
       {/* Header with team points */}
-      <section className="rounded-xl border border-gray-200 bg-gradient-to-br from-indigo-50 to-white p-6 shadow-sm">
+      <section className="rounded-xl border border-gray-200 bg-linear-to-br from-indigo-50 to-white p-6 shadow-sm">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <h1 className="text-2xl font-semibold text-gray-900">Shared Tasks</h1>

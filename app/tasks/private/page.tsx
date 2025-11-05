@@ -53,7 +53,7 @@ export default function PrivateTasksPage() {
 
   // ─── Page Render ─────────────────────────────────────
   return (
-    <main className="p-8 space-y-10 bg-gradient-to-br from-emerald-50 via-white to-emerald-100 min-h-screen">
+    <main className="p-8 space-y-10 bg-linear-to-br from-emerald-50 via-white to-emerald-100 min-h-screen">
       {/* HEADER */}
       <section className="text-center space-y-2">
         <h1 className="text-3xl font-bold text-gray-900 tracking-tight">
