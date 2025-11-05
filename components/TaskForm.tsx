@@ -9,10 +9,8 @@ export function TaskForm({ defaultVisibility = "private" }: { defaultVisibility?
   const [pending, start] = useTransition();
 
   return (
-    <form
-      action={(formData) => start(() => createTask(formData))}
-      className="rounded border p-4 space-y-3"
-    >
+   <form action={(formData) => start(() => { void createTask(formData); })}>
+
       <div className="grid gap-3 md:grid-cols-3">
         <input
           name="title"
