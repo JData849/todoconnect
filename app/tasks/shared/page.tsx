@@ -11,6 +11,7 @@ export default function SharedTasksPage() {
   const [pending, startTransition] = useTransition();
   const [teamPoints, setTeamPoints] = useState<number>(0);
   const router = useRouter();
+  
 
   // dopamine sound
   const sound = typeof Audio !== "undefined" ? new Audio("/sounds/success.mp3") : null;

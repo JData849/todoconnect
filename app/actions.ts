@@ -42,43 +42,51 @@ export async function createTask(form: FormData) {
 
 export async function toggleTask(taskId: string, completed: boolean) {
   const supabase = await supabaseServerAction();
-  const { data: { user } } = await supabase.auth.getUser();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
   if (!user) return;
 
-  // Get the task info
+  // 1. Fetch task
   const { data: task } = await supabase
-    .from("tasks")
-    .select("points, visibility, owner_id, partner_id")
-    .eq("id", taskId)
+    .from('tasks')
+    .select('id, points, completed, visibility, owner_id, partner_id')
+    .eq('id', taskId)
     .single();
 
   if (!task) return;
 
-  // Update completion
-  await supabase.from("tasks").update({ completed }).eq("id", taskId);
+  // 2. Update completion status
+  await supabase.from('tasks').update({ completed }).eq('id', taskId);
 
-  // Adjust points
-  const delta = completed ? task.points : -task.points;
+  // 3. Award or remove points
+  const pointsDelta = completed ? task.points : -task.points;
 
-  if (task.visibility === "shared") {
-    // Determine team_id
+  if (task.visibility === 'shared') {
+    // Team mode
     const teamId =
-      task.owner_id < task.partner_id ? task.owner_id : task.partner_id;
+      task.owner_id < task.partner_id
+        ? task.owner_id
+        : task.partner_id;
 
-    await supabase.rpc("adjust_team_points", {
-      p_team_id: teamId,
-      p_delta: delta,
+    // Upsert team total
+    await supabase.rpc('increment_team_points', {
+      team_id_input: teamId,
+      delta: pointsDelta,
     });
   } else {
-    await supabase.rpc("adjust_user_points", {
-      p_user_id: user.id,
-      p_delta: delta,
+    // Personal points
+    await supabase.rpc('increment_points', {
+      user_id_input: user.id,
+      delta: pointsDelta,
     });
   }
 
-  revalidatePath("/tasks/shared");
-  revalidatePath("/tasks/private");
-  revalidatePath("/dashboard");
+  // 4. Revalidate relevant pages
+  revalidatePath('/tasks/shared');
+  revalidatePath('/tasks/private');
+  revalidatePath('/dashboard');
 }
 
 
