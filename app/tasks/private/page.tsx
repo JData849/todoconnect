@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition, useEffect } from "react";
-import { createTask } from "@/app/actions";
+import { createTask, toggleTask } from "@/app/actions";
 import { motion, AnimatePresence } from "framer-motion";
 import { useRouter } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabaseBrowser";
@@ -9,31 +9,37 @@ import { supabaseBrowser } from "@/lib/supabaseBrowser";
 export default function PrivateTasksPage() {
   const [tasks, setTasks] = useState<any[]>([]);
   const [pending, startTransition] = useTransition();
+  const [personalPoints, setPersonalPoints] = useState<number>(0);
   const router = useRouter();
 
-  // ─── Fetch private tasks ─────────────────────────────
+  // soft dopamine sound
+  const sound = typeof Audio !== "undefined" ? new Audio("/sounds/success.mp3") : null;
+
+  // ─── Fetch private tasks + user points ───────────────────────────────
   useEffect(() => {
     const supabase = supabaseBrowser();
     const load = async () => {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
+
+      const { data: balance } = await supabase
+        .from("points_balance")
+        .select("balance")
+        .eq("user_id", user.id)
+        .maybeSingle();
+      setPersonalPoints(balance?.balance ?? 0);
 
       const { data } = await supabase
         .from("tasks")
-        .select(
-          `
+        .select(`
           id,
           title,
           description,
           points,
           completed,
           visibility,
-          created_at,
-          owner:owner_id(full_name)
-        `
-        )
+          created_at
+        `)
         .eq("visibility", "private")
         .eq("owner_id", user.id)
         .order("created_at", { ascending: false });
@@ -43,7 +49,7 @@ export default function PrivateTasksPage() {
     load();
   }, []);
 
-  // ─── Create new private task ─────────────────────────
+  // ─── Handle create ─────────────────────────────
   const handleSubmit = (formData: FormData) => {
     startTransition(async () => {
       await createTask(formData);
@@ -51,19 +57,48 @@ export default function PrivateTasksPage() {
     });
   };
 
-  // ─── Page Render ─────────────────────────────────────
+  // ─── Handle toggle ─────────────────────────────
+  const handleToggle = async (taskId: string, checked: boolean, points: number) => {
+    setTasks((prev) =>
+      prev.map((t) => (t.id === taskId ? { ...t, completed: checked } : t))
+    );
+
+    if (checked && sound) {
+      sound.currentTime = 0;
+      sound.play().catch(() => {});
+    }
+
+    await toggleTask(taskId, checked);
+    setPersonalPoints((prev) => prev + (checked ? points : -points));
+  };
+
+  // ─── Render ─────────────────────────────
   return (
-    <main className="p-8 space-y-10 bg-linear-to-br from-emerald-50 via-white to-emerald-100 min-h-screen">
+    <main className="p-8 space-y-10 bg-gradient-to-br from-pink-50 via-white to-pink-100 min-h-screen">
       {/* HEADER */}
       <section className="text-center space-y-2">
         <h1 className="text-3xl font-bold text-gray-900 tracking-tight">
-          Your Personal Tasks
+          My Private Tasks
         </h1>
         <p className="text-gray-600 max-w-2xl mx-auto">
-          Keep track of your personal goals, chores, and habits.  
-          Each task you complete boosts your <span className="font-semibold">individual points</span>  
-          and helps build consistency every day 🌿
+          Keep track of your own goals and chores privately.  
+          Every completed task boosts your{" "}
+          <span className="font-semibold text-pink-600">personal points</span> 🌱
         </p>
+
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.6 }}
+          className="inline-flex items-center gap-3 bg-white shadow-md rounded-full px-6 py-3 mt-4 border border-pink-100"
+        >
+          <span className="text-sm text-gray-500 uppercase tracking-wide">
+            My Points
+          </span>
+          <span className="text-2xl font-bold text-pink-600">
+            {personalPoints.toLocaleString()}
+          </span>
+        </motion.div>
       </section>
 
       {/* FORM */}
@@ -71,15 +106,12 @@ export default function PrivateTasksPage() {
         initial={{ opacity: 0, y: 30 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.5 }}
-        className="max-w-3xl mx-auto rounded-2xl border border-emerald-100 bg-white p-8 shadow-xl space-y-6"
+        className="max-w-3xl mx-auto rounded-2xl border border-pink-100 bg-white p-8 shadow-xl space-y-6"
       >
         <h2 className="text-xl font-semibold text-gray-800 flex items-center gap-2">
-          🌱 Add a Personal Task
+          🪄 Create a Private Task
         </h2>
-        <form
-          action={(formData) => handleSubmit(formData)}
-          className="space-y-6"
-        >
+        <form action={(formData) => handleSubmit(formData)} className="space-y-6">
           <div className="grid md:grid-cols-2 gap-5">
             <div className="flex flex-col">
               <label className="text-sm font-medium text-gray-700 mb-1">
@@ -87,8 +119,8 @@ export default function PrivateTasksPage() {
               </label>
               <input
                 name="title"
-                className="rounded-lg border border-gray-300 px-3 py-2 focus:ring-2 focus:ring-emerald-400 outline-none"
-                placeholder="e.g. Morning workout"
+                className="rounded-lg border border-gray-300 px-3 py-2 focus:ring-2 focus:ring-pink-400 outline-none"
+                placeholder="e.g. Finish laundry"
                 required
               />
             </div>
@@ -100,7 +132,7 @@ export default function PrivateTasksPage() {
                 name="points"
                 type="number"
                 min={0}
-                className="rounded-lg border border-gray-300 px-3 py-2 focus:ring-2 focus:ring-emerald-400 outline-none"
+                className="rounded-lg border border-gray-300 px-3 py-2 focus:ring-2 focus:ring-pink-400 outline-none"
                 placeholder="e.g. 20"
               />
             </div>
@@ -113,8 +145,8 @@ export default function PrivateTasksPage() {
             <textarea
               name="description"
               rows={2}
-              className="rounded-lg border border-gray-300 px-3 py-2 focus:ring-2 focus:ring-emerald-400 outline-none resize-none"
-              placeholder="Optional task details..."
+              className="rounded-lg border border-gray-300 px-3 py-2 focus:ring-2 focus:ring-pink-400 outline-none resize-none"
+              placeholder="Optional notes or motivation..."
             ></textarea>
           </div>
 
@@ -126,28 +158,16 @@ export default function PrivateTasksPage() {
               <input
                 name="due_date"
                 type="date"
-                className="rounded-lg border border-gray-300 px-3 py-2 focus:ring-2 focus:ring-emerald-400 outline-none"
+                className="rounded-lg border border-gray-300 px-3 py-2 focus:ring-2 focus:ring-pink-400 outline-none"
               />
             </div>
-            <div className="flex flex-col">
-              <label className="text-sm font-medium text-gray-700 mb-1">
-                Visibility
-              </label>
-              <select
-                name="visibility"
-                defaultValue="private"
-                className="rounded-lg border border-gray-300 px-3 py-2 focus:ring-2 focus:ring-emerald-400 outline-none"
-              >
-                <option value="private">Private</option>
-                <option value="shared">Shared</option>
-              </select>
-            </div>
+            <input type="hidden" name="visibility" value="private" />
           </div>
 
           <button
             type="submit"
             disabled={pending}
-            className="w-full rounded-xl bg-emerald-600 py-3 text-white font-semibold shadow-md hover:bg-emerald-700 transition disabled:opacity-60"
+            className="w-full rounded-xl bg-pink-600 py-3 text-white font-semibold shadow-md hover:bg-pink-700 transition disabled:opacity-60"
           >
             {pending ? "Adding Task..." : "Add Private Task"}
           </button>
@@ -157,7 +177,7 @@ export default function PrivateTasksPage() {
       {/* TASK LIST */}
       <section className="max-w-5xl mx-auto space-y-5">
         <h2 className="text-xl font-semibold text-gray-800 text-center">
-          Your Personal Taskboard
+          My Private Task List
         </h2>
 
         <AnimatePresence>
@@ -167,7 +187,7 @@ export default function PrivateTasksPage() {
               animate={{ opacity: 1 }}
               className="text-center text-gray-500 mt-6"
             >
-              No personal tasks yet. Create one above to get started!
+              No private tasks yet. Start by creating one above!
             </motion.p>
           ) : (
             <motion.ul
@@ -183,31 +203,44 @@ export default function PrivateTasksPage() {
                   exit={{ opacity: 0, y: -10 }}
                   transition={{ duration: 0.2 }}
                   className={`p-5 flex items-start justify-between ${
-                    task.completed ? "bg-gray-50" : "bg-white"
-                  }`}
+                    task.completed ? "bg-green-50" : "bg-white"
+                  } hover:bg-gray-50 transition`}
                 >
-                  <div className="flex flex-col gap-1">
-                    <p
-                      className={`font-medium text-gray-800 ${
-                        task.completed ? "line-through text-gray-400" : ""
-                      }`}
-                    >
-                      {task.title}
-                    </p>
-                    {task.description && (
-                      <p className="text-sm text-gray-500">{task.description}</p>
-                    )}
-                    <p className="text-xs text-gray-400">
-                      Created {new Date(task.created_at).toLocaleDateString()}
-                    </p>
+                  <div className="flex items-start gap-3">
+                    <input
+                      type="checkbox"
+                      className="mt-1 h-5 w-5 accent-pink-600 cursor-pointer"
+                      checked={task.completed}
+                      onChange={(e) =>
+                        handleToggle(task.id, e.target.checked, task.points)
+                      }
+                    />
+                    <div>
+                      <p
+                        className={`font-medium ${
+                          task.completed
+                            ? "line-through text-gray-400"
+                            : "text-gray-800"
+                        }`}
+                      >
+                        {task.title}
+                      </p>
+                      {task.description && (
+                        <p className="text-sm text-gray-500">{task.description}</p>
+                      )}
+                    </div>
                   </div>
+
                   <div className="text-right">
                     <p
                       className={`text-sm font-semibold ${
-                        task.completed ? "text-green-600" : "text-emerald-600"
+                        task.completed ? "text-green-600" : "text-pink-600"
                       }`}
                     >
                       {task.points} pts
+                    </p>
+                    <p className="text-xs text-gray-400 mt-1">
+                      {new Date(task.created_at).toLocaleDateString()}
                     </p>
                   </div>
                 </motion.li>
@@ -219,13 +252,11 @@ export default function PrivateTasksPage() {
 
       {/* INFO SECTION */}
       <section className="max-w-3xl mx-auto text-center mt-16 space-y-3">
-        <h3 className="text-lg font-semibold text-gray-800">
-          Why Private Tasks Matter
-        </h3>
+        <h3 className="text-lg font-semibold text-gray-800">How Private Tasks Work</h3>
         <p className="text-gray-600 text-sm max-w-2xl mx-auto leading-relaxed">
-          Private tasks are for your personal growth, habits, and small wins.  
-          You control the pace and earn points towards your <span className="font-semibold">individual balance</span>.  
-          Use this space to stay mindful, consistent, and reward yourself 🌸
+          Private tasks are just for you — track progress, reward yourself, and  
+          boost your <span className="font-semibold">personal points</span> balance.  
+          Each completed task fuels your motivation and helps you reach goals faster 🌸
         </p>
       </section>
     </main>

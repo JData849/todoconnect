@@ -45,7 +45,7 @@ export async function toggleTask(taskId: string, completed: boolean) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return;
 
-  // Get task details
+  // Get the task info
   const { data: task } = await supabase
     .from("tasks")
     .select("points, visibility, owner_id, partner_id")
@@ -54,45 +54,31 @@ export async function toggleTask(taskId: string, completed: boolean) {
 
   if (!task) return;
 
-  // Update task completion
+  // Update completion
   await supabase.from("tasks").update({ completed }).eq("id", taskId);
 
-  // Award points only when marking as complete
-  if (completed && task.points > 0) {
-    if (task.visibility === "shared" && task.partner_id) {
-      const teamId =
-        task.owner_id < task.partner_id ? task.owner_id : task.partner_id;
+  // Adjust points
+  const delta = completed ? task.points : -task.points;
 
-      // Upsert team points
-      await supabase
-        .from("team_points")
-        .upsert(
-          { team_id: teamId, total_points: task.points },
-          { onConflict: "team_id" }
-        )
-        .select("total_points")
-        .then(async ({ data: existing }) => {
-          if (existing && existing.length) {
-            await supabase
-              .from("team_points")
-              .update({
-                total_points: existing[0].total_points + task.points,
-              })
-              .eq("team_id", teamId);
-          }
-        });
-    } else {
-      await supabase.from("points_log").insert({
-        user_id: user.id,
-        points_change: task.points,
-        reason: `Completed "${taskId}"`,
-      });
-    }
+  if (task.visibility === "shared") {
+    // Determine team_id
+    const teamId =
+      task.owner_id < task.partner_id ? task.owner_id : task.partner_id;
+
+    await supabase.rpc("adjust_team_points", {
+      p_team_id: teamId,
+      p_delta: delta,
+    });
+  } else {
+    await supabase.rpc("adjust_user_points", {
+      p_user_id: user.id,
+      p_delta: delta,
+    });
   }
 
-  await revalidatePath("/tasks/shared");
-  await revalidatePath("/tasks/private");
-  await revalidatePath("/dashboard");
+  revalidatePath("/tasks/shared");
+  revalidatePath("/tasks/private");
+  revalidatePath("/dashboard");
 }
 
 

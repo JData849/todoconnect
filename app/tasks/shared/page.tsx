@@ -1,30 +1,52 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { createTask } from "@/app/actions";
+import { useState, useTransition, useEffect } from "react";
+import { createTask, toggleTask } from "@/app/actions";
 import { motion, AnimatePresence } from "framer-motion";
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
 import { supabaseBrowser } from "@/lib/supabaseBrowser";
 
 export default function SharedTasksPage() {
   const [tasks, setTasks] = useState<any[]>([]);
   const [pending, startTransition] = useTransition();
+  const [teamPoints, setTeamPoints] = useState<number>(0);
   const router = useRouter();
 
-  // ─── Fetch shared tasks on mount ───────────────────────────────
+  // dopamine sound
+  const sound = typeof Audio !== "undefined" ? new Audio("/sounds/success.mp3") : null;
+
+  // ─── Fetch shared tasks and team points ───────────────────────────────
   useEffect(() => {
     const supabase = supabaseBrowser();
     const load = async () => {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
+
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("partner_id")
+        .eq("id", user.id)
+        .single();
+
+      const teamId =
+        profile?.partner_id && user.id
+          ? user.id < profile.partner_id
+            ? user.id
+            : profile.partner_id
+          : null;
+
+      if (teamId) {
+        const { data: team } = await supabase
+          .from("team_points")
+          .select("total_points")
+          .eq("team_id", teamId)
+          .maybeSingle();
+        setTeamPoints(team?.total_points ?? 0);
+      }
 
       const { data } = await supabase
         .from("tasks")
-        .select(
-          `
+        .select(`
           id,
           title,
           description,
@@ -33,8 +55,7 @@ export default function SharedTasksPage() {
           visibility,
           created_at,
           owner:owner_id(full_name)
-        `
-        )
+        `)
         .eq("visibility", "shared")
         .or(`owner_id.eq.${user.id},partner_id.eq.${user.id}`)
         .order("created_at", { ascending: false });
@@ -44,7 +65,7 @@ export default function SharedTasksPage() {
     load();
   }, []);
 
-  // ─── Handle submit ─────────────────────────────────────────────
+  // ─── Handle create ─────────────────────────────
   const handleSubmit = (formData: FormData) => {
     startTransition(async () => {
       await createTask(formData);
@@ -52,19 +73,48 @@ export default function SharedTasksPage() {
     });
   };
 
-  // ─── Page Render ───────────────────────────────────────────────
+  // ─── Handle toggle ─────────────────────────────
+  const handleToggle = async (taskId: string, checked: boolean, points: number) => {
+    setTasks((prev) =>
+      prev.map((t) => (t.id === taskId ? { ...t, completed: checked } : t))
+    );
+
+    if (checked && sound) {
+      sound.currentTime = 0;
+      sound.play().catch(() => {});
+    }
+
+    await toggleTask(taskId, checked);
+
+    setTeamPoints((prev) => prev + (checked ? points : -points));
+  };
+
+  // ─── Render ─────────────────────────────
   return (
-    <main className="p-8 space-y-10 bg-linear-to-br from-indigo-50 via-white to-indigo-100 min-h-screen">
+    <main className="p-8 space-y-10 bg-gradient-to-br from-indigo-50 via-white to-indigo-100 min-h-screen">
       {/* HEADER */}
       <section className="text-center space-y-2">
         <h1 className="text-3xl font-bold text-gray-900 tracking-tight">
           Shared Choreboard
         </h1>
         <p className="text-gray-600 max-w-2xl mx-auto">
-          Tasks created here are visible to both you and your partner.  
-          Every completed task boosts your <span className="font-semibold">team points</span>  
-          and strengthens your shared routine 💪
+          Manage and complete tasks together. Every shared task boosts your{" "}
+          <span className="font-semibold text-indigo-600">team points</span> 💪
         </p>
+
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.6 }}
+          className="inline-flex items-center gap-3 bg-white shadow-md rounded-full px-6 py-3 mt-4 border border-indigo-100"
+        >
+          <span className="text-sm text-gray-500 uppercase tracking-wide">
+            Team Points
+          </span>
+          <span className="text-2xl font-bold text-indigo-600">
+            {teamPoints.toLocaleString()}
+          </span>
+        </motion.div>
       </section>
 
       {/* FORM */}
@@ -77,10 +127,7 @@ export default function SharedTasksPage() {
         <h2 className="text-xl font-semibold text-gray-800 flex items-center gap-2">
           ✨ Create a Shared Task
         </h2>
-        <form
-          action={(formData) => handleSubmit(formData)}
-          className="space-y-6"
-        >
+        <form action={(formData) => handleSubmit(formData)} className="space-y-6">
           <div className="grid md:grid-cols-2 gap-5">
             <div className="flex flex-col">
               <label className="text-sm font-medium text-gray-700 mb-1">
@@ -130,19 +177,7 @@ export default function SharedTasksPage() {
                 className="rounded-lg border border-gray-300 px-3 py-2 focus:ring-2 focus:ring-indigo-400 outline-none"
               />
             </div>
-            <div className="flex flex-col">
-              <label className="text-sm font-medium text-gray-700 mb-1">
-                Visibility
-              </label>
-              <select
-                name="visibility"
-                defaultValue="shared"
-                className="rounded-lg border border-gray-300 px-3 py-2 focus:ring-2 focus:ring-indigo-400 outline-none"
-              >
-                <option value="shared">Shared</option>
-                <option value="private">Private</option>
-              </select>
-            </div>
+            <input type="hidden" name="visibility" value="shared" />
           </div>
 
           <button
@@ -184,24 +219,39 @@ export default function SharedTasksPage() {
                   exit={{ opacity: 0, y: -10 }}
                   transition={{ duration: 0.2 }}
                   className={`p-5 flex items-start justify-between ${
-                    task.completed ? "bg-gray-50" : "bg-white"
-                  }`}
+                    task.completed ? "bg-green-50" : "bg-white"
+                  } hover:bg-gray-50 transition`}
                 >
-                  <div className="flex flex-col gap-1">
-                    <p
-                      className={`font-medium text-gray-800 ${
-                        task.completed ? "line-through text-gray-400" : ""
-                      }`}
-                    >
-                      {task.title}
-                    </p>
-                    {task.description && (
-                      <p className="text-sm text-gray-500">{task.description}</p>
-                    )}
-                    <p className="text-xs text-gray-400">
-                      Added by {task.owner?.full_name || "Partner"}
-                    </p>
+                  <div className="flex items-start gap-3">
+                    <input
+                      type="checkbox"
+                      className="mt-1 h-5 w-5 accent-indigo-600 cursor-pointer"
+                      checked={task.completed}
+                      onChange={(e) =>
+                        handleToggle(task.id, e.target.checked, task.points)
+                      }
+                    />
+                    <div>
+                      <p
+                        className={`font-medium ${
+                          task.completed
+                            ? "line-through text-gray-400"
+                            : "text-gray-800"
+                        }`}
+                      >
+                        {task.title}
+                      </p>
+                      {task.description && (
+                        <p className="text-sm text-gray-500">
+                          {task.description}
+                        </p>
+                      )}
+                      <p className="text-xs text-gray-400">
+                        Added by {task.owner?.full_name || "Partner"}
+                      </p>
+                    </div>
                   </div>
+
                   <div className="text-right">
                     <p
                       className={`text-sm font-semibold ${
@@ -227,8 +277,7 @@ export default function SharedTasksPage() {
         <p className="text-gray-600 text-sm max-w-2xl mx-auto leading-relaxed">
           When you or your partner complete a shared task, both of you benefit.  
           Points are pooled into your <span className="font-semibold">team total</span>,  
-          helping you unlock <span className="font-semibold">team rewards</span> and track joint progress.  
-          Encourage each other, celebrate wins, and stay motivated together ❤️
+          helping you unlock <span className="font-semibold">team rewards</span> and stay motivated together ❤️
         </p>
       </section>
     </main>
